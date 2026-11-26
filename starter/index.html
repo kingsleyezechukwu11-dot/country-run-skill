@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>my-runner: a first grey-box version (Country Run skill starter)</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#9aa0a6;font-family:system-ui,sans-serif}#hud{position:fixed;left:18px;top:14px;font:600 20px system-ui;color:#333}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="hud">Score 0</div>
+<script type="module">
+// A plain first version of an endless runner: grey road, three lanes, a block runner, grey box obstacles. What a first prompt gives you.
+import * as THREE from 'three';
+const W = innerWidth, H = innerHeight;
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(1); renderer.setSize(W, H); renderer.shadowMap.enabled = true; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xb7bcc2); scene.fog = new THREE.Fog(0xb7bcc2, 30, 90);
+const cam = new THREE.PerspectiveCamera(60, W / H, 0.1, 200); cam.position.set(0, 4.2, 7.5); cam.lookAt(0, 1, -8);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 1.6)); const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(6, 12, 6); sun.castShadow = true; scene.add(sun);
+const grey = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 });
+const road = new THREE.Mesh(new THREE.PlaneGeometry(9, 400), grey(0x6d7278)); road.rotation.x = -Math.PI / 2; road.position.z = -150; road.receiveShadow = true; scene.add(road);
+const side = new THREE.Mesh(new THREE.PlaneGeometry(60, 400), grey(0x8a9096)); side.rotation.x = -Math.PI / 2; side.position.set(0, -0.01, -150); scene.add(side);
+const lines = []; for (let i = 0; i < 40; i++) for (const x of [-1.5, 1.5]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 2), grey(0xd8dadd)); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.01, -i * 5); scene.add(m); lines.push(m); }
+const walls = []; for (let i = 0; i < 24; i++) for (const s of [-1, 1]) { const h = 3 + ((i * 7 + (s + 1) * 3) % 5); const m = new THREE.Mesh(new THREE.BoxGeometry(4, h, 6), grey(0x9ea4aa)); m.position.set(s * 8, h / 2, -i * 8); m.castShadow = true; scene.add(m); walls.push(m); }
+const runner = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.0, 6, 12), grey(0x4a4f55)); runner.castShadow = true; scene.add(runner);
+const obs = []; const LANE = 3;
+const PLAN = [['box', 0, 30], ['low', 1, 48], ['box', -1, 62], ['bar', 0, 80], ['box', 1, 96], ['box', 0, 112], ['low', -1, 128], ['bar', 0, 146], ['box', -1, 160], ['box', 1, 176], ['low', 0, 192], ['bar', 0, 210], ['box', 0, 226]];
+for (const [k, l, z] of PLAN) { let m; if (k === 'box') m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1.6), grey(0x5c6166)); else if (k === 'low') m = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 0.4), grey(0x55595e)); else m = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.4, 0.5), grey(0x50555a));
+  m.userData = { k, l, z }; m.castShadow = true; scene.add(m); obs.push(m); }
+// scripted inputs (the first version, played): lane changes, jumps and slides at set distances
+const ACT = [[22, 'R'], [40, 'J'], [54, 'L'], [55, 'L'], [72, 'S'], [88, 'R'], [104, 'L'], [120, 'J'], [138, 'S'], [152, 'R'], [168, 'L'], [184, 'J'], [202, 'S']];
+let lane = 0, x = 0, y = 0, vy = 0, slide = 0, dist = 0, ai = 0, last = performance.now(), coins = 0, dead = false;
+const DEMO = location.search.includes('demo');
+const act = (a) => { if (dead) { if (a) { dead = false; dist = 0; lane = 0; x = 0; document.getElementById('hud').textContent = 'Score 0'; } return; } if (a === 'L') lane = Math.max(-1, lane - 1); if (a === 'R') lane = Math.min(1, lane + 1); if (a === 'J' && y <= 0) vy = 8.5; if (a === 'S') slide = 0.8; };
+addEventListener('keydown', (e) => act({ ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'J', ArrowDown: 'S', Space: 'J' }[e.code]));
+let tx = 0, ty = 0; addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; });
+addEventListener('touchend', (e) => { const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; if (Math.max(Math.abs(dx), Math.abs(dy)) < 30) return act(dead ? 'R' : null); act(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : (dy < 0 ? 'J' : 'S')); });
+function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; const speed = dead ? 0 : 14; dist += speed * dt;
+  if (dist > 240) dist -= 240;
+  if (DEMO) while (ai < ACT.length && dist >= ACT[ai][0]) { act(ACT[ai][1]); ai++; }
+  x += (lane * LANE - x) * Math.min(1, dt * 10); vy -= 24 * dt; y = Math.max(0, y + vy * dt); if (y === 0) vy = Math.max(0, vy); slide = Math.max(0, slide - dt);
+  runner.position.set(x, 0.92 + y + Math.abs(Math.sin(dist * 0.9)) * 0.12 - (slide > 0 ? 0.5 : 0), 0); runner.rotation.x = slide > 0 ? -1.2 : Math.sin(dist * 0.9) * 0.08; runner.scale.y = slide > 0 ? 0.7 : 1;
+  for (const m of obs) { const { k, l, z } = m.userData; const rz = -(z - dist); m.position.set(k === 'bar' ? 0 : l * LANE, k === 'box' ? 0.8 : k === 'low' ? 0.25 : 1.6, rz); m.visible = rz < 6 && rz > -95;
+    if (!DEMO && !dead && Math.abs(rz) < 0.6) { const hitBox = k === 'box' && Math.abs(m.position.x - x) < 1.3 && y < 1.4, hitLow = k === 'low' && Math.abs(m.position.x - x) < 1.6 && y < 0.45, hitBar = k === 'bar' && slide <= 0; if (hitBox || hitLow || hitBar) { dead = true; document.getElementById('hud').textContent = 'Game over · score ' + Math.floor(dist) + ' · press any arrow to run again'; } } }
+  for (const m of lines) { m.position.z = ((m.position.z + speed * dt + 5) % 200) - 5; if (m.position.z > 5) m.position.z -= 200; }
+  for (const m of walls) { m.position.z += speed * dt; if (m.position.z > 10) m.position.z -= 192; }
+  if (!dead) document.getElementById('hud').textContent = 'Score ' + Math.floor(dist);
+  renderer.render(scene, cam); requestAnimationFrame(frame); }
+requestAnimationFrame(frame); window.__ready = true;
+</script>
+</body>
+</html>
